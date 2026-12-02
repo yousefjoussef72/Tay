@@ -95,7 +95,7 @@ export default async function handler(req, res) {
   ].filter(Boolean).join("\n");
 
   try {
-    const result = await generateGroqJson({ system, user: prompt, maxTokens: Math.min(6500, count * 700) });
+    const result = await generateGroqJson({ system, user: prompt, maxTokens: Math.min(6500, count * 700), task: "assessment" });
     const questions = Array.isArray(result.data?.questions)
       ? result.data.questions.map(normalizeQuestion).filter(Boolean)
       : [];
