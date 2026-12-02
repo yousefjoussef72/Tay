@@ -96,7 +96,7 @@ export default async function handler(req, res) {
     + JSON.stringify(essayItems);
 
   try {
-    const result = await generateGroqJson({ system, user: prompt, maxTokens: 5000 });
+    const result = await generateGroqJson({ system, user: prompt, maxTokens: 5000, task: "grading" });
     const rawGrades = Array.isArray(result.data?.grades) ? result.data.grades : [];
     const gradeMap = new Map();
     for (const grade of rawGrades) {
