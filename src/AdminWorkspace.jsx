@@ -203,6 +203,15 @@ export default function AdminWorkspace({ session, isMasterAdmin = false }) {
     if (displayName.length < 2 || !/^[a-z0-9_]{3,24}$/.test(username) || password.length < 8 || password.length > 72) {
       return setAlert({ kind: "error", text: "راجع الاسم واسم المستخدم وكلمة المرور. اسم المستخدم 3 إلى 24 حرفًا، وكلمة المرور 8 أحرف على الأقل." });
     }
+
+    async function errorPayload(error) {
+      try {
+        return error?.context?.clone ? await error.context.clone().json() : null;
+      } catch {
+        return null;
+      }
+    }
+
     setModeratorCreating(true);
     setAlert(null);
     try {
@@ -214,7 +223,39 @@ export default function AdminWorkspace({ session, isMasterAdmin = false }) {
           password,
         },
       });
-      if (error || !data?.ok) throw new Error(data?.message || "تعذر إنشاء حساب المشرف.");
+      let result = data || await errorPayload(error);
+
+      if (error || !result?.ok) {
+        if (result?.error === "username_taken" && result?.can_promote === true) {
+          const confirmed = window.confirm(
+            "اسم المستخدم @" + username + " مرتبط بحساب طالب موجود بالفعل.\n\nهل تريد ترقية الحساب نفسه إلى مشرف بدلًا من إنشاء حساب جديد؟\n\nكلمة المرور الحالية للحساب ستظل كما هي، ولن تُستبدل بكلمة المرور المكتوبة في النموذج."
+          );
+          if (!confirmed) {
+            setAlert({ kind: "info", text: "لم يتم تغيير الحساب. استخدم اسم مستخدم جديدًا لإنشاء حساب مشرف منفصل." });
+            return;
+          }
+
+          const { data: promotedData, error: promoteError } = await supabase.functions.invoke("manage-moderators", {
+            body: {
+              action: "promote",
+              display_name: displayName,
+              username,
+            },
+          });
+          const promotedResult = promotedData || await errorPayload(promoteError);
+          if (promoteError || !promotedResult?.ok) {
+            throw new Error(promotedResult?.message || promoteError?.message || "تعذر ترقية الحساب إلى مشرف.");
+          }
+
+          setModeratorDraft({ display_name: "", username: "", password: "" });
+          await loadModerators();
+          setAlert({ kind: "success", text: promotedResult.message || "تمت ترقية الحساب الموجود إلى مشرف. كلمة المرور الحالية لم تتغير." });
+          return;
+        }
+
+        throw new Error(result?.message || error?.message || "تعذر إنشاء حساب المشرف.");
+      }
+
       setModeratorDraft({ display_name: "", username: "", password: "" });
       await loadModerators();
       setAlert({ kind: "success", text: "تم إنشاء حساب المشرف وتعيين صلاحيات لوحة الإدارة له." });
