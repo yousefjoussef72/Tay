@@ -265,7 +265,7 @@ export default async function handler(req, res) {
   ].join("\n");
 
   try {
-    const result = await generateGroqJson({ system, user, maxTokens: 2200 });
+    const result = await generateGroqJson({ system, user, maxTokens: 2200, task: "simulation" });
     const experiment = normalizeExperiment(result.data?.experiment || result.data);
 
     if (experiment?.blocked) {
