@@ -113,13 +113,25 @@ Deno.serve(async (req: Request) => {
         return response({ ok: false, error: "invalid_display_name", message: "اكتب اسمًا واضحًا للمشرف." }, origin, 400);
       }
 
-      const { data: existing } = await admin
+      const { data: existing, error: existingError } = await admin
         .from("profiles")
-        .select("id")
+        .select("id,username,display_name,role")
         .eq("username", username)
         .maybeSingle();
+      if (existingError) {
+        console.error("manage-moderators username lookup failed:", existingError.message);
+        return response({ ok: false, error: "profile_lookup_failed", message: "تعذر التحقق من اسم المستخدم. حاول مرة أخرى." }, origin, 500);
+      }
       if (existing) {
-        return response({ ok: false, error: "username_taken", message: "اسم المستخدم مستخدم بالفعل." }, origin, 409);
+        const canPromote = existing.role === "member";
+        return response({
+          ok: false,
+          error: "username_taken",
+          can_promote: canPromote,
+          message: canPromote
+            ? "اسم المستخدم مرتبط بحساب طالب موجود بالفعل. يمكنك ترقية الحساب نفسه إلى مشرف دون تغيير كلمة مروره."
+            : "اسم المستخدم مستخدم بالفعل.",
+        }, origin, 409);
       }
 
       const email = username + "@accounts.tay-space.invalid";
@@ -152,6 +164,58 @@ Deno.serve(async (req: Request) => {
         ok: true,
         moderator: { id: created.user.id, username, display_name: displayName },
       }, origin, 201);
+    }
+
+    if (action === "promote") {
+      const username = normalizeUsername(body.username);
+      const displayName = String(body.display_name ?? "").trim().slice(0, 80);
+
+      if (!validUsername(username)) {
+        return response({ ok: false, error: "invalid_username", message: "اسم المستخدم غير صالح." }, origin, 400);
+      }
+      if (displayName.length < 2) {
+        return response({ ok: false, error: "invalid_display_name", message: "اكتب اسمًا واضحًا للمشرف." }, origin, 400);
+      }
+
+      const { data: target, error: targetError } = await admin
+        .from("profiles")
+        .select("id,username,display_name,role")
+        .eq("username", username)
+        .maybeSingle();
+
+      if (targetError) {
+        console.error("manage-moderators promotion lookup failed:", targetError.message);
+        return response({ ok: false, error: "promotion_lookup_failed", message: "تعذر العثور على الحساب المطلوب." }, origin, 500);
+      }
+      if (!target) {
+        return response({ ok: false, error: "username_not_found", message: "لم يتم العثور على حساب بهذا الاسم. أنشئ حسابًا جديدًا بدلًا من ذلك." }, origin, 404);
+      }
+      if (target.role === "moderator") {
+        return response({ ok: true, moderator: target, promoted_existing: true, message: "هذا الحساب مشرف بالفعل." }, origin);
+      }
+      if (target.role !== "member") {
+        return response({ ok: false, error: "account_cannot_be_promoted", message: "لا يمكن ترقية هذا الحساب إلى مشرف." }, origin, 409);
+      }
+
+      const { data: promoted, error: promoteError } = await admin
+        .from("profiles")
+        .update({ role: "moderator", display_name: displayName })
+        .eq("id", target.id)
+        .eq("role", "member")
+        .select("id,username,display_name,created_at")
+        .maybeSingle();
+
+      if (promoteError || !promoted) {
+        console.error("manage-moderators promotion failed:", promoteError?.message ?? "profile_not_updated");
+        return response({ ok: false, error: "moderator_promote_failed", message: "تعذر ترقية الحساب إلى مشرف. حدّث الصفحة وحاول مرة أخرى." }, origin, 500);
+      }
+
+      return response({
+        ok: true,
+        moderator: promoted,
+        promoted_existing: true,
+        message: "تمت ترقية الحساب الموجود إلى مشرف. كلمة المرور الحالية لم تتغير.",
+      }, origin);
     }
 
     if (action === "remove") {
