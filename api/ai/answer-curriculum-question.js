@@ -197,7 +197,7 @@ export default async function handler(req, res) {
       "أجب عن السؤال الحالي نفسه، واستفد من سياق المحادثة إن كان متابعة، وميّز بوضوح إن كان انتماؤه للمنهج غير مؤكد.",
     ].filter(Boolean).join("\n\n");
 
-    const result = await generateGroqJson({ system, user, maxTokens: 2200 });
+    const result = await generateGroqJson({ system, user, maxTokens: 2200, task: "explanation" });
     const answer = normalizeAnswer(result.data?.answer ? result.data : result.data?.result || result.data);
     if (!answer) {
       return res.status(502).json({
