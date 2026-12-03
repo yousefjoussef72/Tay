@@ -751,6 +751,7 @@ export default function AdminWorkspace({ session, isMasterAdmin = false }) {
         body: JSON.stringify({
           topic: aiTopic,
           subject: aiSubject,
+          subject_id: selectedExam.subject_id || "",
           level: aiLevel,
           count: aiCount,
           difficulty: aiDifficulty,
@@ -760,7 +761,10 @@ export default function AdminWorkspace({ session, isMasterAdmin = false }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.message || "تعذر توليد الأسئلة.");
       setGeneratedQuestions(data.questions || []);
-      setAlert({ kind: "success", text: "تم توليد " + (data.questions || []).length + " سؤالًا. راجعها ثم أضفها للامتحان." });
+      const sourceNote = Array.isArray(data.curriculum_sources) && data.curriculum_sources.length
+        ? " · المراجع: " + [...new Set(data.curriculum_sources.map(source => source.source_title + "، ص " + source.pdf_page))].join("؛ ")
+        : "";
+      setAlert({ kind: "success", text: "تم توليد " + (data.questions || []).length + " سؤالًا. راجعها ثم أضفها للامتحان." + sourceNote });
     } catch (error) {
       setAlert({ kind: "error", text: error.message || "تعذر الاتصال بخدمة الذكاء الاصطناعي." });
     } finally {
