@@ -1,4 +1,11 @@
-import { generateGroqJson, requireAdmin, sendApiError, setApiHeaders } from "../../lib/ai-server.js";
+import {
+  generateGroqJson,
+  requireAdmin,
+  sendApiError,
+  setApiHeaders,
+  isArabicGradeTwoSubject,
+  loadArabicCurriculumReferences,
+} from "../../lib/ai-server.js";
 
 const TYPES = new Set(["mcq", "true_false", "short_answer", "essay"]);
 const DIFFICULTIES = new Set(["easy", "medium", "hard", "mixed"]);
@@ -51,6 +58,29 @@ export default async function handler(req, res) {
 
   const topic = text(req.body?.topic, 1800);
   const subject = text(req.body?.subject, 120);
+  const subjectId = text(req.body?.subject_id, 80);
+  let subjectRecord = null;
+  if (subjectId) {
+    const { data, error } = await auth.client
+      .from("learning_subjects")
+      .select("id,name,slug,grade_level,curriculum_year,track,is_published")
+      .eq("id", subjectId)
+      .eq("is_published", true)
+      .maybeSingle();
+    if (error || !data) return res.status(404).json({ ok: false, error: "subject_not_available", message: "المادة المحددة غير متاحة." });
+    subjectRecord = data;
+  }
+  const arabicSubject = isArabicGradeTwoSubject(subjectRecord);
+  const arabicReferences = arabicSubject
+    ? await loadArabicCurriculumReferences(auth.client, subjectId, [topic, subject, level].filter(Boolean).join(" "), 6)
+    : { text: "", sources: [], error: false };
+  if (arabicSubject && !arabicReferences.sources.length) {
+    return res.status(422).json({
+      ok: false,
+      error: "arabic_reference_not_found",
+      message: "لم أعثر على مقطع مطابق في كتب اللغة العربية. اكتب عنوان الوحدة أو الدرس أو كلمة مميزة من الصفحة ثم أعد المحاولة.",
+    });
+  }
   const level = text(req.body?.level, 120);
   const difficulty = DIFFICULTIES.has(req.body?.difficulty) ? req.body.difficulty : "mixed";
   const count = Math.max(1, Math.min(20, Math.round(Number(req.body?.count) || 8)));
@@ -80,6 +110,9 @@ export default async function handler(req, res) {
     "في short_answer اكتب إجابة نموذجية قصيرة ودقيقة.",
     "في essay اكتب إجابة نموذجية وعناصر تصحيح واضحة في grading_rubric، واجعل grading_mode ai.",
     "لا تضع الإجابات ضمن نص السؤال أو الاختيارات بطريقة تكشفها.",
+    arabicSubject
+      ? "هذه أسئلة لمادة اللغة العربية بالصف الثاني بكالوريا مصرية. ابنِ الأسئلة والإجابات النموذجية ومفاتيح التصحيح من مقتطفات كتاب الطالب بجزأيه وكتاب الأداءات والتقييمات المرفقة. غطِّ المهارات الظاهرة في المرجع مثل فهم النصوص، المفردات في السياق، التحليل الحجاجي، التذوق الأدبي والشعري، النحو والبلاغة والتعبير عندما تكون واردة في المقتطفات. لا تضف نصًا أو قاعدة أو شاهدًا غير موجود في سياق المرجع، ولا تنسخ أسئلة الكتاب حرفيًا؛ أنشئ أسئلة جديدة تقيس الفهم والتطبيق والتحليل، وأرفق في نهاية prompt بيانات المصدر والصفحة لكل مجموعة."
+      : "",
   ].join("\n");
 
   const prompt = [
@@ -89,6 +122,7 @@ export default async function handler(req, res) {
     "الصعوبة: " + ({ easy: "سهل", medium: "متوسط", hard: "متقدم", mixed: "متدرجة ومتنوعة" }[difficulty]),
     "عدد الأسئلة المطلوب بالضبط: " + count,
     "الأنواع المسموح بها: " + requestedTypes,
+    arabicReferences.text ? "مقتطفات الكتب الرسمية للرجوع إليها:\\n" + arabicReferences.text : "",
     "وزّع الأسئلة على الأنواع المختارة بصورة متوازنة. لا تضف نوعًا غير مختار.",
     "اجعل الدرجة بين 1 و5 لكل سؤال، وراعِ صعوبة السؤال في توزيع الدرجة.",
     "أعد JSON فقط بهذه البنية: { \"questions\": [{ \"prompt\": \"...\", \"question_type\": \"mcq|true_false|short_answer|essay\", \"options\": [], \"correct_answer\": \"...\", \"grading_rubric\": \"...\", \"points\": 1 }] }",
@@ -106,7 +140,12 @@ export default async function handler(req, res) {
         message: "الأسئلة المولدة لم تجتز فحص الجودة. أعد المحاولة أو قلّل العدد.",
       });
     }
-    return res.status(200).json({ ok: true, questions, model: result.model });
+    return res.status(200).json({
+      ok: true,
+      questions,
+      model: result.model,
+      curriculum_sources: arabicReferences.sources,
+    });
   } catch (error) {
     return sendApiError(res, error);
   }
