@@ -1,4 +1,11 @@
-import { generateGroqResearchJson, requireUser, sendApiError, setApiHeaders } from "../../lib/ai-server.js";
+import {
+  generateGroqResearchJson,
+  requireUser,
+  sendApiError,
+  setApiHeaders,
+  isArabicGradeTwoSubject,
+  loadArabicCurriculumReferences,
+} from "../../lib/ai-server.js";
 
 const SIMULATORS = {
   harmonic_spring: { mass: [0.1, 2], stiffness: [10, 200], amplitude_cm: [2, 12] },
@@ -314,6 +321,18 @@ export default async function handler(req, res) {
     });
   }
 
+  const arabicSubject = isArabicGradeTwoSubject(subject);
+  const arabicReferences = arabicSubject
+    ? await loadArabicCurriculumReferences(auth.client, subject.id, topic, 6)
+    : { text: "", sources: [], error: false };
+  if (arabicSubject && !arabicReferences.sources.length) {
+    return res.status(422).json({
+      ok: false,
+      error: "arabic_reference_not_found",
+      message: "لم أعثر على مقطع مناسب في كتب اللغة العربية لهذا الموضوع. حدّد اسم الوحدة أو الدرس أو كلمة مفتاحية من الصفحة.",
+    });
+  }
+
   // Reserve the student's rolling 24-hour generation quota before spending AI tokens.
   const { data: reservation, error: reservationError } = await auth.client.rpc(
     "reserve_learning_research_generation"
@@ -346,6 +365,9 @@ export default async function handler(req, res) {
     "أنشئ مسودة بحث تعليمية متكاملة، واضحة ومترابطة، تساعد الطالب على التعلم والتوثيق، وليست بديلًا عن مراجعة الطالب أو مصادره الأصلية.",
     "اكتب البحث بالعربية الفصحى السهلة، مع استخدام المصطلحات العلمية الدقيقة وذكر المصطلح الإنجليزي بين قوسين عند الحاجة.",
     "راعِ الصف والمسار وطبيعة المادة. لا تنسب معلومة إلى المنهج الرسمي إلا إذا كانت مؤكدة من البيانات المعطاة.",
+    arabicSubject
+      ? "في أبحاث اللغة العربية للصف الثاني، استخدم كتب الطالب بجزأيها وكتاب الأداءات والتقييمات المرفق بوصفها مرجعًا أساسيًا للموضوعات والمصطلحات والنصوص. ميّز بين ما يقرره الكتاب وما تضيفه من تحليل أو بحث خارجي. لا تخترع نصوصًا أو قواعد أو صفحات، ولا تنقل مقاطع مطولة حرفيًا. أدرج إحالات ببليوغرافية صحيحة للكتاب والصفحات التي زودك بها السياق فقط."
+      : "",
     "اكتب محتوى أصليًا، وليس حشوًا أو تكرارًا. اجعل الملخص والمقدمة ومحاور البحث والمنهجية والنتائج المتوقعة والخاتمة متسقة مع سؤال البحث.",
     "لا تخترع أرقامًا أو نتائج تجارب فعلية أو إحصاءات أو أسماء دراسات أو مؤلفين أو سنوات نشر أو روابط أو أرقام صفحات.",
     "قسم المراجع إلى اقتراحات للتحقق فقط: اذكر مؤسسات علمية أو كتبًا مرجعية عامة معروفة حين تكون واثقًا، وإلا اقترح نوع المصدر المطلوب دون اختراع مرجع محدد.",
@@ -376,6 +398,7 @@ export default async function handler(req, res) {
     "المادة: " + subject.name,
     subject.description ? "وصف المادة: " + cleanText(subject.description, 600) : "",
     "موضوع البحث الذي اختاره الطالب: " + topic,
+    arabicReferences.text ? "مقتطفات مرجعية من كتب اللغة العربية الرسمية:\\n" + arabicReferences.text : "",
     "مستوى التفصيل: " + (detailLevel === "deep" ? "موسع" : "متوسط"),
     "إضافة نشاط عملي: " + (includePractical ? "نعم، إذا كان مناسبًا وآمنًا" : "لا"),
     "ابدأ البحث بتحديد نطاق الموضوع وسؤال بحث واضح، ثم ابنِ المحاور حوله. لا تدّعِ أن البحث يطابق كتابًا رسميًا بعينه.",
@@ -385,6 +408,13 @@ export default async function handler(req, res) {
   try {
     const result = await generateGroqResearchJson({ system, user, maxTokens: 6400 });
     const research = normalizeResearch(result.data?.research || result.data, subject, includePractical);
+    if (arabicReferences.sources.length) {
+      const verifiedBookReferences = arabicReferences.sources.map(source =>
+        source.source_title + "، صفحة PDF " + source.pdf_page
+          + (source.lesson_title ? "، درس: " + source.lesson_title : "")
+      );
+      research.references = [...new Set([...research.references, ...verifiedBookReferences])].slice(0, 12);
+    }
 
     if (
       !research ||
@@ -453,7 +483,12 @@ export default async function handler(req, res) {
 
     // A successful save consumes the reservation permanently.
     activeReservation = null;
-    return res.status(200).json({ ok: true, project: savedProject, model: result.model });
+    return res.status(200).json({
+      ok: true,
+      project: savedProject,
+      model: result.model,
+      curriculum_sources: arabicReferences.sources,
+    });
   } catch (error) {
     await releaseReservation();
     console.error("research_ai_generation_failed", {
