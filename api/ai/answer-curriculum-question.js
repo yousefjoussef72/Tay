@@ -3,6 +3,8 @@ import {
   requireUser,
   sendApiError,
   setApiHeaders,
+  isArabicGradeTwoSubject,
+  loadArabicCurriculumReferences,
 } from "../../lib/ai-server.js";
 
 function cleanText(value, max = 1200) {
@@ -165,6 +167,10 @@ export default async function handler(req, res) {
 
   try {
     const curriculum = await loadCurriculumContext(auth.client, subject.id);
+    const arabicSubject = isArabicGradeTwoSubject(subject);
+    const arabicReferences = arabicSubject
+      ? await loadArabicCurriculumReferences(auth.client, subject.id, question, 6)
+      : { text: "", sources: [], error: false };
     const system = [
       "أنت مدرس متخصص في نظام البكالوريا المصرية في مصر للعام الدراسي 2026-2027، وتساعد الطالب داخل المنهج المحدد في بيانات المادة.",
       "هذا النظام ليس هو الثانوية العامة المصرية التقليدية تلقائيًا، ولا يجوز الخلط بينهما أو بينه وبين مناهج دولية أو أنظمة عربية أخرى.",
@@ -177,6 +183,9 @@ export default async function handler(req, res) {
       "افصل في الشرح بين: (أ) ما يؤكده محتوى المنهج المنشور، و(ب) خلفية علمية مساعدة لفهمه. لا تعرض الخلفية على أنها جزء مقرر إلا بدليل.",
       "لا تخترع دروسًا أو نصوصًا من الكتاب أو أرقام صفحات أو قوانين أو تواريخ أو اقتباسات. لا تنسب رأيًا إلى المنهج الرسمي إذا لم يظهر في المحتوى المتاح.",
       "اشرح بالعربية الفصحى المبسطة المناسبة للمرحلة الثانوية، مع الحفاظ على المصطلحات العلمية الصحيحة. في اللغات أجب بلغة السؤال عند الحاجة مع شرح عربي واضح.",
+      arabicSubject
+        ? "في اللغة العربية للصف الثاني، اجعل مقتطفات كتب الطالب (الجزء الأول والثاني) وكتاب الأداءات والتقييمات هي المرجع الأساسي. اربط الإجابة بعنوان الوحدة والدرس كما وردا في الكتاب، وراعِ نصوص القراءة والنثر والشعر، ودلالات المفردات، والبنية الحجاجية، والبلاغة، والنحو، والتعبير بحسب ما يظهر في المقتطفات. لا تنسب قاعدة أو تحليلًا أو شاهدًا إلى الكتاب إن لم يظهر في السياق المسترجع. استخدم المعرفة اللغوية العامة للشرح والتوضيح فقط مع تمييزها عن نص المرجع. لا تنقل مقاطع طويلة حرفيًا، ولا تخترع رقم صفحة. إذا كانت المقتطفات من كتاب الأداءات فتعامل معها كتدريب وتقييم لا كنص مقرر بديل."
+        : "",
       "اجعل الشرح تعليميًا تفصيليًا لا مجرد ملخص: ابدأ بتحديد الفكرة الأساسية، ثم عرّف المصطلحات والكلمات الجديدة، واشرح لماذا وكيف تحدث الفكرة، ثم فككها إلى عناصر مترابطة خطوة بخطوة، وقدّم مثالًا محلولًا أو تطبيقًا مناسبًا عندما يفيد ذلك.",
       "لا تستخدم كلمات قليلة أو إجابات مقتضبة. اشرح كل نقطة يحتاجها الطالب للفهم، ولا تكتفِ بذكر القانون أو النتيجة؛ وضّح معنى الرموز والوحدات وسبب اختيار القانون وخطوات الاستنتاج. إذا كان السؤال بسيطًا فكن واضحًا دون حشو، وإذا كان مركبًا فوسّع الشرح بما يتناسب معه.",
       "نظّم answer بعناوين فرعية وفقرات قصيرة وقوائم عند الحاجة. أضف قسمًا للأخطاء الشائعة أو مواضع الالتباس إذا كان ذلك مفيدًا، واختم بخلاصة مركزة تثبّت الفكرة. لا تكرر المعنى نفسه لزيادة الطول ولا تضف معلومات خارج المطلوب.",
@@ -197,8 +206,11 @@ export default async function handler(req, res) {
       "المادة: " + subject.name,
       subject.description ? "وصف المادة: " + subject.description : "",
       curriculum.text
-        ? "محتوى المنهج المنشور في Tay Space:\n" + curriculum.text
-        : "لم يُعثر على دروس منشورة لهذه المادة في مكتبة Tay Space حاليًا. لا تدّعِ أنك تستند إلى درس أو صفحة غير متاحة.",
+        ? "محتوى الدروس المنشورة في Tay Space:\n" + curriculum.text
+        : "لا توجد دروس منشورة مرتبطة بهذه المادة في مكتبة Tay Space حاليًا.",
+      arabicReferences.text
+        ? "مقتطفات مسترجعة من مراجع اللغة العربية الرسمية (استخدمها أولًا عند إجابة هذا السؤال):\n" + arabicReferences.text
+        : (arabicSubject ? "لم يُسترجع مقتطف مطابق من كتب اللغة العربية لهذا السؤال؛ لا تخترع إحالة إلى كتاب أو صفحة، وصرّح بأن الاستناد المباشر إلى المرجع لم يتأكد." : ""),
       history.length ? "سياق المحادثة السابقة (للفهم والاستمرارية فقط):\\n" + history.map((item,index)=>
         (index+1)+". سؤال سابق: "+item.question+"\\nإجابة سابقة: "+item.answer
       ).join("\\n\\n") : "",
@@ -216,10 +228,12 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!curriculum.lessonCount) {
+    if (!curriculum.lessonCount && !arabicReferences.sources.length) {
       answer.curriculum_status = "uncertain";
-      answer.curriculum_note = "لا توجد دروس منشورة لهذه المادة في مكتبة Tay Space حتى الآن؛ لذلك لا يمكن تأكيد أن الموضوع داخل منهج البكالوريا المصرية 2026-2027 للصف والمسار المحددين. ما قُدّم هو شرح عام للمفهوم، وليس توثيقًا لمحتوى الكتاب الرسمي. أضف عنوان الدرس أو صورة الصفحة أو ملف الكتاب للتحقق من النطاق.";
-    } else if (answer.curriculum_status === "within_scope" && !curriculum.text) {
+      answer.curriculum_note = arabicSubject
+        ? "لم يُسترجع مقتطف مطابق من كتب اللغة العربية المرفوعة لهذا السؤال؛ لذلك لا يمكن توثيق الإجابة بصفحة محددة من المرجع. قدّم الشرح بوصفه توضيحًا لغويًا عامًا، ولا تنسبه إلى الكتاب."
+        : "لا توجد دروس منشورة لهذه المادة في مكتبة Tay Space حتى الآن؛ لذلك لا يمكن تأكيد أن الموضوع داخل منهج البكالوريا المصرية 2026-2027 للصف والمسار المحددين. ما قُدّم هو شرح عام للمفهوم، وليس توثيقًا لمحتوى الكتاب الرسمي.";
+    } else if (answer.curriculum_status === "within_scope" && !curriculum.text && !arabicReferences.sources.length) {
       answer.curriculum_status = "uncertain";
       answer.curriculum_note = "بيانات الدرس المنشور غير كافية للتحقق من مطابقة السؤال للمنهج؛ يلزم الرجوع إلى نص الكتاب أو التقييم الرسمي.";
     }
@@ -229,6 +243,8 @@ export default async function handler(req, res) {
       answer,
       model: result.model || null,
       curriculum_lessons_used: curriculum.lessonCount,
+      curriculum_sources: arabicReferences.sources,
+      arabic_reference_search_failed: arabicSubject && arabicReferences.error,
     });
   } catch (error) {
     console.error("curriculum_question_failed", {
