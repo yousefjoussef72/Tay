@@ -841,7 +841,10 @@ export default function AdminWorkspace({ session, isMasterAdmin = false }) {
         student_username: item.student_username,
         manual_max_score: item.manual_max_score,
       } : item));
-      setAlert({ kind: "success", text: "تم تصحيح المقالات بالذكاء الاصطناعي وحفظ الدرجة الجديدة." });
+      const sourceNote = Array.isArray(data.curriculum_sources) && data.curriculum_sources.length
+        ? " · المراجع: " + [...new Set(data.curriculum_sources.map(source => source.source_title + "، ص " + source.pdf_page))].join("؛ ")
+        : "";
+      setAlert({ kind: "success", text: "تم تصحيح المقالات بالذكاء الاصطناعي وحفظ الدرجة الجديدة." + sourceNote });
     } catch (error) {
       setAlert({ kind: "error", text: error.message || "تعذر تصحيح هذه المحاولة." });
       await loadAll();
