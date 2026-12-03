@@ -58,6 +58,7 @@ export default async function handler(req, res) {
 
   const topic = text(req.body?.topic, 1800);
   const subject = text(req.body?.subject, 120);
+  const level = text(req.body?.level, 120);
   const subjectId = text(req.body?.subject_id, 80);
   let subjectRecord = null;
   if (subjectId) {
@@ -81,7 +82,6 @@ export default async function handler(req, res) {
       message: "لم أعثر على مقطع مطابق في كتب اللغة العربية. اكتب عنوان الوحدة أو الدرس أو كلمة مميزة من الصفحة ثم أعد المحاولة.",
     });
   }
-  const level = text(req.body?.level, 120);
   const difficulty = DIFFICULTIES.has(req.body?.difficulty) ? req.body.difficulty : "mixed";
   const count = Math.max(1, Math.min(20, Math.round(Number(req.body?.count) || 8)));
   const types = Array.isArray(req.body?.types)
