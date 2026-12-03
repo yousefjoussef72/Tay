@@ -401,19 +401,21 @@ export default async function handler(req, res) {
     arabicReferences.text ? "مقتطفات مرجعية من كتب اللغة العربية الرسمية:\\n" + arabicReferences.text : "",
     "مستوى التفصيل: " + (detailLevel === "deep" ? "موسع" : "متوسط"),
     "إضافة نشاط عملي: " + (includePractical ? "نعم، إذا كان مناسبًا وآمنًا" : "لا"),
-    "ابدأ البحث بتحديد نطاق الموضوع وسؤال بحث واضح، ثم ابنِ المحاور حوله. لا تدّعِ أن البحث يطابق كتابًا رسميًا بعينه.",
+    arabicSubject
+      ? "ابدأ البحث بسؤال واضح ومحاور مترابطة. استخدم كتب اللغة العربية المرفقة للاستدلال على الموضوعات والمفاهيم، وميّز بين محتوى الكتاب والتحليل الإضافي، ولا تدّعِ أن كل تفصيل في البحث وارد في الكتاب."
+      : "ابدأ البحث بتحديد نطاق الموضوع وسؤال بحث واضح، ثم ابنِ المحاور حوله. لا تدّعِ أن البحث يطابق كتابًا رسميًا بعينه.",
     "أعد JSON فقط بالبنية المحددة.",
   ].filter(Boolean).join("\n");
 
   try {
     const result = await generateGroqResearchJson({ system, user, maxTokens: 6400 });
     const research = normalizeResearch(result.data?.research || result.data, subject, includePractical);
-    if (arabicReferences.sources.length) {
+    if (research && arabicReferences.sources.length) {
       const verifiedBookReferences = arabicReferences.sources.map(source =>
         source.source_title + "، صفحة PDF " + source.pdf_page
           + (source.lesson_title ? "، درس: " + source.lesson_title : "")
       );
-      research.references = [...new Set([...research.references, ...verifiedBookReferences])].slice(0, 12);
+      research.references = [...new Set([...verifiedBookReferences, ...research.references])].slice(0, 12);
     }
 
     if (
