@@ -209,7 +209,10 @@ export default function ResearchProjectsPage() {
       if (!response.ok || !data.ok || !data.answer) {
         throw new Error(data.message || "تعذر الحصول على الإجابة. حاول مرة أخرى.");
       }
-      setQuestionHistory(current=>[...current,{question:currentQuestion,answer:data.answer}]);
+      setQuestionHistory(current=>[...current,{
+        question:currentQuestion,
+        answer:{...data.answer,curriculum_sources:data.curriculum_sources || []},
+      }]);
     } catch (error) {
       setQuestion(currentQuestion);
       setNotice(error.message || "حدث خطأ أثناء الإجابة.");
@@ -362,6 +365,20 @@ export default function ResearchProjectsPage() {
                             {item.answer.curriculum_status==="within_scope" ? "مرتبط بالمحتوى الدراسي المتاح" : item.answer.curriculum_status==="outside_scope" ? "يبدو خارج نطاق المنهج المحدد" : "لم نتحقق من مطابقته للمنهج"}
                             {item.answer.curriculum_note && <p>{item.answer.curriculum_note}</p>}
                           </div>
+                          {Array.isArray(item.answer.curriculum_sources) && item.answer.curriculum_sources.length > 0 && (
+                            <div className="curriculum-answer-list curriculum-source-list">
+                              <b>المراجع التي رجع إليها المساعد</b>
+                              <ul>
+                                {item.answer.curriculum_sources.map((source,i)=>(
+                                  <li key={source.source_key + "-" + source.pdf_page + "-" + i}>
+                                    {source.source_title} — صفحة PDF {source.pdf_page}
+                                    {source.unit_title ? " · " + source.unit_title : ""}
+                                    {source.lesson_title ? " · " + source.lesson_title : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
                           {item.answer.follow_up_question && <p className="curriculum-follow-up">{item.answer.follow_up_question}</p>}
                         </div>
                       </article>
